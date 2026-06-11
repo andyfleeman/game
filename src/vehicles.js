@@ -23,8 +23,6 @@ export const VEHICLE_TYPES = {
   },
 };
 
-const RIGID = { stiffness: 1.0 };
-
 export class Vehicle {
   constructor(sim, type, spawnX, spawnY, opts = {}) {
     this.sim = sim;
@@ -45,7 +43,7 @@ export class Vehicle {
     this.fTop = mk(spawnX + hx * 0.8, y + t.height, nodeMass);
     this.rTop = mk(spawnX - hx * 0.8, y + t.height, nodeMass);
     this.chassisNodes = [this.fLow, this.rLow, this.fTop, this.rTop];
-    const frame = { id: 'frame', density: 0, stiffness: 1, maxTension: 1e9, maxCompression: 1e9, drivable: false, tensionOnly: false };
+    const frame = { id: 'frame', density: 0, ea: 60000, maxTension: 1e9, maxCompression: 1e9, drivable: false, tensionOnly: false };
     const pairs = [
       [this.fLow, this.rLow], [this.fTop, this.rTop],
       [this.fLow, this.fTop], [this.rLow, this.rTop],
@@ -56,16 +54,18 @@ export class Vehicle {
 
     // wheels with simple 2-constraint suspension
     const wheelMass = t.mass / (t.triAxle ? 7 : 6);
-    const susp = { id: 'susp', density: 0, stiffness: 0.4, maxTension: 1e9, maxCompression: 1e9, drivable: false, tensionOnly: false };
+    // suspension stiffness: ~5% strain under this vehicle's static wheel load
+    const suspEA = (t.mass * 9.81 / (t.triAxle ? 3 : 2)) / 0.05;
+    const susp = { id: 'susp', density: 0, ea: suspEA, maxTension: 1e9, maxCompression: 1e9, drivable: false, tensionOnly: false };
     const axleXs = t.triAxle ? [hx, -hx * 0.45, -hx] : [hx, -hx];
     // drive accel is applied at wheel nodes only; scale by mass ratio so the
     // whole body sees ~8 m/s^2 of authority regardless of vehicle layout
     const driveAccel = 8 * t.mass / (wheelMass * axleXs.length);
     this.wheels = axleXs.map(ax => {
       const wn = mk(spawnX + ax, spawnY + t.wheelR, wheelMass);
-      sim.addBeam(wn, this.fLow, susp, { vehicle: true, unbreakable: true, noCollide: true, stiffness: 0.55 });
-      sim.addBeam(wn, this.rLow, susp, { vehicle: true, unbreakable: true, noCollide: true, stiffness: 0.55 });
-      sim.addBeam(wn, ax > 0 ? this.fTop : this.rTop, susp, { vehicle: true, unbreakable: true, noCollide: true, stiffness: 0.35 });
+      sim.addBeam(wn, this.fLow, susp, { vehicle: true, unbreakable: true, noCollide: true });
+      sim.addBeam(wn, this.rLow, susp, { vehicle: true, unbreakable: true, noCollide: true });
+      sim.addBeam(wn, ax > 0 ? this.fTop : this.rTop, susp, { vehicle: true, unbreakable: true, noCollide: true, ea: suspEA * 0.6 });
       return sim.addWheel(wn, t.wheelR, { driveAccel });
     });
     sim.recomputeMasses();

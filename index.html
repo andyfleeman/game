@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>SPAN — Bridge Engineering Simulator</title>
+<link rel="stylesheet" href="css/style.css" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='80' font-size='80'>🌉</text></svg>" />
+<script type="importmap">
+{
+  "imports": {
+    "three": "./lib/three.module.min.js",
+    "three/addons/controls/OrbitControls.js": "./lib/OrbitControls.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+  <div id="hud">
+    <div id="top-left" class="panel">
+      <div id="level-name">—</div>
+      <div id="level-sub">—</div>
+      <div id="budget-row">
+        <span id="cost">$0</span><span class="dim"> / </span><span id="budget">$0</span>
+        <div id="budget-bar"><i></i></div>
+      </div>
+    </div>
+
+    <div id="top-center">
+      <button id="btn-test" class="big-btn" title="T">▶ TEST BRIDGE</button>
+    </div>
+
+    <div id="top-right" class="panel row">
+      <button id="btn-levels" class="chip" title="Choose level">☰ Levels</button>
+      <button id="btn-help" class="chip" title="Help">?</button>
+      <button id="btn-mute" class="chip" title="Mute">🔊</button>
+    </div>
+
+    <div id="left-stack">
+      <div id="palette" class="panel"></div>
+      <div id="tools" class="panel">
+        <button id="tool-draw" class="tool active" title="Draw members (B)">✏️ <span>Draw</span></button>
+        <button id="tool-erase" class="tool" title="Erase members (E)">⌫ <span>Erase</span></button>
+        <hr/>
+        <button id="btn-undo" class="tool" title="Undo (Z)">↩ <span>Undo</span></button>
+        <button id="btn-redo" class="tool" title="Redo (Y)">↪ <span>Redo</span></button>
+        <button id="btn-clear" class="tool" title="Clear all">🗑 <span>Clear</span></button>
+      </div>
+    </div>
+
+    <div id="bottom-right" class="panel row">
+      <button id="btn-stress" class="chip" title="Stress view (S)">Stress</button>
+      <button id="btn-slow" class="chip" title="Slow motion (X)">Slow-mo</button>
+      <button id="btn-follow" class="chip" title="Follow vehicle (F)">Follow</button>
+      <button id="btn-cam" class="chip" title="Reset camera (R)">⌖ Cam</button>
+    </div>
+
+    <div id="stress-legend" class="panel hidden">
+      <span>compression</span>
+      <div id="legend-bar"></div>
+      <span>tension</span>
+    </div>
+
+    <div id="status" class="panel hidden"></div>
+    <div id="hint-bar"></div>
+    <div id="toast"></div>
+    <div id="modal-wrap" class="hidden"><div id="modal" class="panel"></div></div>
+  </div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

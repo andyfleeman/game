@@ -89,5 +89,50 @@ function runScenario(level, design, vehicleTypeId, seconds = 40) {
     `done=${r.veh.done} failed=${r.veh.failed} (${r.veh.failReason ?? ''}) broken=${r.sim.brokenCount} maxStress=${r.maxStress.toFixed(2)}`);
 }
 
+// ---- Test 5: chasm level is winnable with a suspension bridge in budget ----
+{
+  const level = LEVELS[5];
+  const d = new Design(level);
+  const L = d.nodes.find(n => n.anchor && n.x === 0);
+  const R = d.nodes.find(n => n.anchor && n.x === 34);
+  const hiL = d.nodes.find(n => n.anchor && n.x < -1);
+  const hiR = d.nodes.find(n => n.anchor && n.x > 35);
+  let id = 50000;
+  const link = (a, b, mat) => d.beams.push({ id: id++, a: a.id, b: b.id, mat });
+  // towers: single steel members (a segmented column would hinge and buckle)
+  const tL2 = d.makeNode(0, 9);
+  const tR2 = d.makeNode(34, 9);
+  link(L, tL2, 'steel');
+  link(R, tR2, 'steel');
+  // back stays to the high cliff anchors
+  link(tL2, hiL, 'cable'); link(tR2, hiR, 'cable');
+  // deck: 10 road panels with hanger nodes
+  const n = 10, span = 34;
+  const deck = [L];
+  for (let i = 1; i < n; i++) deck.push(d.makeNode((span * i) / n, 0));
+  deck.push(R);
+  for (let i = 0; i < n; i++) link(deck[i], deck[i + 1], 'road');
+  // main cable: parabola through tower tops, low point ~1.4 above mid deck
+  const cab = [tL2];
+  for (let i = 1; i < n; i++) {
+    const x = (span * i) / n;
+    const t = x / span;
+    const y = 9 - (9 - 1.4) * 4 * t * (1 - t);
+    cab.push(d.makeNode(x, Math.round(y * 2) / 2));
+  }
+  cab.push(tR2);
+  for (let i = 0; i < cab.length - 1; i++) link(cab[i], cab[i + 1], 'cable');
+  // hangers
+  for (let i = 1; i < n; i++) link(cab[i], deck[i], 'cable');
+  const cost = d.cost();
+  check('L6 suspension: within budget', cost <= level.budget, `cost=${cost.toFixed(0)} budget=${level.budget}`);
+  const r1 = runScenario(level, d, 'pickup', 60);
+  check('L6 suspension: pickup crosses', r1.veh.done && !r1.veh.failed,
+    `done=${r1.veh.done} failed=${r1.veh.failed} (${r1.veh.failReason ?? ''}) broken=${r1.sim.brokenCount} maxStress=${r1.maxStress.toFixed(2)}`);
+  const r2 = runScenario(level, d, 'semi', 80);
+  check('L6 suspension: semi crosses', r2.veh.done && !r2.veh.failed,
+    `done=${r2.veh.done} failed=${r2.veh.failed} (${r2.veh.failReason ?? ''}) broken=${r2.sim.brokenCount} maxStress=${r2.maxStress.toFixed(2)}`);
+}
+
 console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) FAILED.`);
 process.exit(failures === 0 ? 0 : 1);

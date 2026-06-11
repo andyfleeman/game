@@ -1,7 +1,8 @@
 // Structural material definitions.
 // Units: meters, tonnes, seconds → force unit is kN (tonne·m/s²).
 // maxTension / maxCompression = axial force (kN) at which a member fails.
-// stiffness = constraint relaxation factor inside the solver (0..1).
+// ea = axial stiffness EA (kN): strain under force F is F/EA. Tuned so
+// members visibly flex at ~3-4% strain near their breaking load.
 // Only `road` is drivable; everything else is structure that vehicles pass
 // between (members are rendered as paired side trusses in 3D).
 
@@ -12,9 +13,9 @@ export const MATERIALS = {
     key: '1',
     costPerM: 140,
     density: 0.32,
-    stiffness: 0.92,
+    ea: 12000,
     maxLen: 8,
-    maxTension: 220,
+    maxTension: 195,
     maxCompression: 240,
     drivable: true,
     tensionOnly: false,
@@ -27,10 +28,10 @@ export const MATERIALS = {
     key: '2',
     costPerM: 45,
     density: 0.11,
-    stiffness: 0.78,
+    ea: 4200,
     maxLen: 7,
-    maxTension: 140,
-    maxCompression: 120,
+    maxTension: 155,
+    maxCompression: 135,
     drivable: false,
     tensionOnly: false,
     color: 0x8a5a2b,
@@ -42,7 +43,7 @@ export const MATERIALS = {
     key: '3',
     costPerM: 190,
     density: 0.26,
-    stiffness: 0.97,
+    ea: 14000,
     maxLen: 11,
     maxTension: 480,
     maxCompression: 420,
@@ -57,7 +58,7 @@ export const MATERIALS = {
     key: '4',
     costPerM: 95,
     density: 0.55,
-    stiffness: 0.95,
+    ea: 20000,
     maxLen: 6,
     maxTension: 70,
     maxCompression: 750,
@@ -72,7 +73,7 @@ export const MATERIALS = {
     key: '5',
     costPerM: 70,
     density: 0.045,
-    stiffness: 0.98,
+    ea: 11000,
     maxLen: 18,
     maxTension: 380,
     maxCompression: Infinity, // goes slack instead — never fails in compression
@@ -84,7 +85,3 @@ export const MATERIALS = {
 };
 
 export const MATERIAL_ORDER = ['road', 'wood', 'steel', 'concrete', 'cable'];
-
-export function materialById(id) {
-  return MATERIALS[id];
-}

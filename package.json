@@ -1,0 +1,11 @@
+{
+  "name": "span-bridge-simulator",
+  "version": "1.0.0",
+  "description": "3D physics-based bridge engineering game — draw it, then drive trucks over it",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8123 || npx serve -l 8123 .",
+    "test": "node test/sim-test.mjs"
+  },
+  "license": "MIT"
+}

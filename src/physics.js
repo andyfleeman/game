@@ -59,13 +59,14 @@ export class Sim {
       thick: opts.thick ?? (mat.drivable ? 0.16 : 0.12),
       stress: 0,        // signed force / capacity, + tension, - compression
       stressSmooth: 0,
-      lambda: 0,        // accumulated constraint correction this substep
+      lambda: 0,        // XPBD accumulated impulse (per substep)
       force: 0,         // smoothed axial force estimate (kN)
+      // XPBD compliance: rest / EA (axial stiffness in kN)
+      compliance: rest / (opts.ea ?? mat.ea),
       broken: false,
       vehicle: !!opts.vehicle,
       debris: !!opts.debris,
       noCollide: !!opts.noCollide,
-      stiffness: opts.stiffness ?? mat.stiffness,
       unbreakable: !!opts.unbreakable,
       life: opts.life ?? Infinity,
       halfMass: 0,
@@ -80,7 +81,6 @@ export class Sim {
       radius,
       targetSpeed: 0,
       driveAccel: opts.driveAccel ?? 12,
-      grip: opts.grip ?? 0.55,
       brake: false,
       contact: false,
       tx: 1, ty: 0, // contact tangent (points roughly +x)
@@ -116,8 +116,9 @@ export class Sim {
     for (let s = 0; s < substeps; s++) {
       this.time += dt;
       this.integrate(dt);
+      for (const b of this.beams) b.lambda = 0;
       for (let it = 0; it < iterations; it++) {
-        this.solveBeams();
+        this.solveBeams(dt);
         this.solveWheelsVsBeams(it === iterations - 1, dt);
         this.solveTerrain(dt, it === iterations - 1);
       }
@@ -174,23 +175,28 @@ export class Sim {
     }
   }
 
-  solveBeams() {
+  // XPBD distance constraints: lambda converges to the true constraint
+  // impulse, so member force = lambda / dt² regardless of iteration count.
+  solveBeams(dt) {
+    const dt2 = dt * dt;
     for (const b of this.beams) {
       if (b.broken) continue;
       const { a, b: c } = b;
-      let dx = c.x - a.x, dy = c.y - a.y;
-      let d = Math.hypot(dx, dy);
+      const dx = c.x - a.x, dy = c.y - a.y;
+      const d = Math.hypot(dx, dy);
       if (d < 1e-9) continue;
-      const strain = (d - b.rest) / b.rest;
-      if (b.mat.tensionOnly && strain < 0) continue;
+      const C = d - b.rest;
+      if (b.mat.tensionOnly && C < 0 && b.lambda <= 0) { b.lambda = 0; continue; }
       const wA = a.invMass, wB = c.invMass;
       const wSum = wA + wB;
       if (wSum === 0) continue;
-      const diff = ((d - b.rest) / d) * b.stiffness;
-      b.lambda += (d - b.rest) * b.stiffness; // signed: + tension, - compression
-      const ox = dx * diff, oy = dy * diff;
-      a.x += ox * (wA / wSum); a.y += oy * (wA / wSum);
-      c.x -= ox * (wB / wSum); c.y -= oy * (wB / wSum);
+      const alpha = b.compliance / dt2;
+      let dl = (C - alpha * b.lambda) / (wSum + alpha);
+      if (b.mat.tensionOnly && b.lambda + dl < 0) dl = -b.lambda; // cables can't push
+      b.lambda += dl;
+      const nx = dx / d, ny = dy / d;
+      a.x += nx * dl * wA; a.y += ny * dl * wA;
+      c.x -= nx * dl * wB; c.y -= ny * dl * wB;
     }
   }
 
@@ -313,20 +319,21 @@ export class Sim {
 
   checkBreaks(dt) {
     let anyBroke = false;
+    // during the settle phase forces are transient (hangers engaging, sag
+    // developing) — measure stress but don't fail members yet
+    const canBreak = this.time >= this.settleTime;
     for (const b of this.beams) {
-      const lambda = b.lambda;
-      b.lambda = 0;
       if (b.broken || b.debris) continue;
       const wSum = b.a.invMass + b.b.invMass;
       if (wSum === 0) { b.stress = 0; continue; }
-      // XPBD-style force recovery: total correction / (Σ invMass · dt²)
-      const f = lambda / (wSum * dt * dt);
-      b.force += (f - b.force) * 0.25; // smooth out collision spikes
+      // XPBD force recovery: F = lambda / dt²
+      const f = b.lambda / (dt * dt);
+      b.force += (f - b.force) * 0.35; // smooth out collision spikes
       let ratio;
       if (b.force >= 0) ratio = b.force / b.mat.maxTension;
       else ratio = b.mat.maxCompression === Infinity ? 0 : -b.force / b.mat.maxCompression;
       b.stress = b.force >= 0 ? ratio : -ratio;
-      if (ratio > 1 && !b.unbreakable && !b.vehicle) {
+      if (canBreak && ratio > 1 && !b.unbreakable && !b.vehicle) {
         this.breakBeam(b, dt);
         anyBroke = true;
         continue;
@@ -334,7 +341,7 @@ export class Sim {
       // gross-deformation fallback (solver couldn't hold it together at all)
       const d = Math.hypot(b.b.x - b.a.x, b.b.y - b.a.y);
       const strain = (d - b.rest) / b.rest;
-      if (!b.unbreakable && !b.vehicle && (strain > 0.18 || (strain < -0.18 && !b.mat.tensionOnly))) {
+      if (canBreak && !b.unbreakable && !b.vehicle && (strain > 0.18 || (strain < -0.18 && !b.mat.tensionOnly))) {
         this.breakBeam(b, dt);
         anyBroke = true;
       }
@@ -363,7 +370,7 @@ export class Sim {
         noCollide: true,
         unbreakable: true,
         life: 9,
-        stiffness: 0.6,
+        ea: 600,
       });
       return stub;
     };
