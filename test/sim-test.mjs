@@ -2,7 +2,7 @@
 // Verifies the structural tuning: a sensible truss carries the truck,
 // an unsupported flat span collapses, and the solver stays numerically sane.
 
-import { LEVELS } from '../src/levels.js';
+import { LEVELS, makeSandboxLevel } from '../src/levels.js';
 import { Design, generateTrussDesign } from '../src/bridge.js';
 import { Vehicle, VEHICLE_TYPES } from '../src/vehicles.js';
 
@@ -132,6 +132,18 @@ function runScenario(level, design, vehicleTypeId, seconds = 40) {
   const r2 = runScenario(level, d, 'semi', 80);
   check('L6 suspension: semi crosses', r2.veh.done && !r2.veh.failed,
     `done=${r2.veh.done} failed=${r2.veh.failed} (${r2.veh.failReason ?? ''}) broken=${r2.sim.brokenCount} maxStress=${r2.maxStress.toFixed(2)}`);
+}
+
+// ---- Test 6: sandbox level generates valid terrain and is crossable ----
+{
+  const level = makeSandboxLevel({ gap: 24, lift: 2, spire: true, vehicles: { car: 1, pickup: 1, semi: 1 } });
+  check('Sandbox: anchors include spire', level.anchors.length === 3);
+  check('Sandbox: profile monotone x', level.profile.every((p, i, a) => i === 0 || p[0] > a[i - 1][0]),
+    JSON.stringify(level.profile));
+  const design = generateTrussDesign(level, { trussMat: 'steel', panel: 3.2, height: 4 });
+  const r = runScenario(level, design, 'semi', 70);
+  check('Sandbox: semi crosses generated truss', r.veh.done && !r.veh.failed,
+    `done=${r.veh.done} failed=${r.veh.failed} (${r.veh.failReason ?? ''}) broken=${r.sim.brokenCount} maxStress=${r.maxStress.toFixed(2)}`);
 }
 
 console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) FAILED.`);

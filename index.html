@@ -10,7 +10,7 @@
 {
   "imports": {
     "three": "./lib/three.module.min.js",
-    "three/addons/controls/OrbitControls.js": "./lib/OrbitControls.js"
+    "three/addons/": "./lib/"
   }
 }
 </script>
@@ -33,6 +33,7 @@
 
     <div id="top-right" class="panel row">
       <button id="btn-levels" class="chip" title="Choose level">☰ Levels</button>
+      <button id="btn-quality" class="chip" title="Render quality">✦ High</button>
       <button id="btn-help" class="chip" title="Help">?</button>
       <button id="btn-mute" class="chip" title="Mute">🔊</button>
     </div>
@@ -46,6 +47,7 @@
         <button id="btn-undo" class="tool" title="Undo (Z)">↩ <span>Undo</span></button>
         <button id="btn-redo" class="tool" title="Redo (Y)">↪ <span>Redo</span></button>
         <button id="btn-clear" class="tool" title="Clear all">🗑 <span>Clear</span></button>
+        <button id="btn-sandbox-setup" class="tool hidden" title="Reshape the sandbox">⚙️ <span>Terrain…</span></button>
       </div>
     </div>
 

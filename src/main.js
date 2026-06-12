@@ -4,7 +4,12 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { LEVELS, levelVehicles } from './levels.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { LEVELS, levelVehicles, makeSandboxLevel, DEFAULT_SANDBOX } from './levels.js';
 import { Design, MIN_BEAM } from './bridge.js';
 import { MATERIALS } from './materials.js';
 import { Vehicle } from './vehicles.js';
@@ -15,6 +20,7 @@ import { UI } from './ui.js';
 
 const SAVE_PROGRESS = 'span.progress.v1';
 const SAVE_DESIGN = 'span.design.v1.';
+export const SANDBOX_INDEX = LEVELS.length;
 
 class Game {
   constructor() {
@@ -37,6 +43,7 @@ class Game {
     this.controls.maxDistance = 170;
     this.controls.maxPolarAngle = 1.52;
 
+    this.setupComposer();
     this.raycaster = new THREE.Raycaster();
     this.plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
     this.ndc = new THREE.Vector2();
@@ -51,6 +58,10 @@ class Game {
       redo: () => this.redo(),
       clearDesign: () => this.clearDesign(),
       showLevels: () => this.ui.showLevels(LEVELS, this.progress, (i) => this.loadLevel(i)),
+      openSandboxSetup: () => this.ui.showSandboxSetup(
+        this.progress.sandbox ?? DEFAULT_SANDBOX,
+        (cfg) => this.applySandboxConfig(cfg)),
+      cycleQuality: () => this.cycleQuality(),
       toggleMute: () => this.toggleMute(),
       toggleStress: () => this.toggleStress(),
       toggleSlow: () => this.toggleSlow(),
@@ -82,27 +93,72 @@ class Game {
 
     this.buildGhost();
     this.bindInput();
+    this.applyQuality();
     this.ui.setMaterial(this.material);
     this.ui.setTool(this.tool);
     this.ui.setToggle('btn-follow', this.follow);
 
-    this.loadLevel(Math.min(this.progress.last ?? 0, this.progress.unlocked));
+    const start = this.progress.last ?? 0;
+    this.loadLevel(start === SANDBOX_INDEX ? start : Math.min(start, this.progress.unlocked));
     this.renderer.setAnimationLoop(() => this.tick());
+  }
+
+  // ---------- rendering pipeline ----------
+  setupComposer() {
+    const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
+      type: THREE.HalfFloatType,
+      samples: 4,
+    });
+    this.composer = new EffectComposer(this.renderer, rt);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.gtao = new GTAOPass(this.scene, this.camera, innerWidth, innerHeight);
+    this.gtao.blendIntensity = 0.9;
+    this.composer.addPass(this.gtao);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.12, 0.4, 0.95);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+    this.quality = localStorage.getItem('span.quality') ?? 'high';
+    this.fpsAvg = 60;
+  }
+
+  applyQuality() {
+    const q = this.quality;
+    this.gtao.enabled = q === 'high';
+    this.bloom.enabled = q !== 'low';
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, q === 'low' ? 1.25 : 2));
+    this.ui.setQuality(q);
+    localStorage.setItem('span.quality', q);
+  }
+
+  cycleQuality() {
+    this.quality = { high: 'medium', medium: 'low', low: 'high' }[this.quality];
+    this.qualityLocked = true; // manual choice disables auto-drop
+    this.applyQuality();
+  }
+
+  autoQuality(dt) {
+    this.fpsAvg += (1 / Math.max(dt, 1e-3) - this.fpsAvg) * 0.02;
+    if (this.qualityLocked || this.fpsAvg > 38) return;
+    if (this.quality === 'high') { this.quality = 'medium'; this.applyQuality(); this.fpsAvg = 60; }
+    else if (this.quality === 'medium') { this.quality = 'low'; this.applyQuality(); this.fpsAvg = 60; }
   }
 
   // ---------- level lifecycle ----------
   loadLevel(i) {
     this.disposeLevel();
     this.levelIndex = i;
-    this.level = LEVELS[i];
+    this.isSandbox = i === SANDBOX_INDEX;
+    this.level = this.isSandbox
+      ? makeSandboxLevel(this.progress.sandbox ?? DEFAULT_SANDBOX)
+      : LEVELS[i];
     this.progress.last = i;
     this.saveProgress();
 
-    this.env = new Environment(this.scene, this.level);
+    this.env = new Environment(this.scene, this.level, this.renderer);
     this.joints = new JointVisuals(this.scene);
     this.particles = new Particles(this.scene);
 
-    const saved = localStorage.getItem(SAVE_DESIGN + i);
+    const saved = localStorage.getItem(SAVE_DESIGN + this.designKey());
     this.design = saved ? Design.deserialize(saved, this.level) : new Design(this.level);
     this.snapshot = this.design.serialize();
     this.undoStack = [];
@@ -114,6 +170,7 @@ class Game {
     this.ui.setCost(this.design.cost(), this.level.budget);
     this.ui.setMode('build');
     this.ui.setUndoState(false, false);
+    this.ui.setSandbox(this.isSandbox);
     this.env.setBuildMode(true);
     this.applyCameraMode();
     this.resetCamera();
@@ -139,7 +196,18 @@ class Game {
   }
 
   saveDesign() {
-    localStorage.setItem(SAVE_DESIGN + this.levelIndex, this.design.serialize());
+    localStorage.setItem(SAVE_DESIGN + this.designKey(), this.design.serialize());
+  }
+
+  designKey() { return this.isSandbox ? 'sb' : this.levelIndex; }
+
+  // sandbox terrain/traffic reconfiguration
+  applySandboxConfig(cfg) {
+    this.progress.sandbox = cfg;
+    this.saveProgress();
+    localStorage.removeItem(SAVE_DESIGN + 'sb'); // anchors moved; start clean
+    this.loadLevel(SANDBOX_INDEX);
+    this.ui.toast('Sandbox site rebuilt');
   }
 
   // ---------- sim / visuals ----------
@@ -512,7 +580,7 @@ class Game {
         v.offstage = true;
         v.visual.dispose();
         v.visual = null;
-        for (const n of [...v.veh.chassisNodes, ...v.veh.wheels.map(w => w.node)]) n.dead = true;
+        for (const n of v.veh.allNodes) n.dead = true;
       }
       v.visual?.sync();
       if (!v.veh.done && !v.veh.failed) leadSpeed = Math.max(leadSpeed, Math.abs(v.speed));
@@ -597,18 +665,21 @@ class Game {
       broken: this.sim.brokenCount,
       newBest: false,
     };
-    const best = this.progress.best[this.levelIndex];
-    if (best == null || cost < best) {
-      this.progress.best[this.levelIndex] = Math.round(cost);
-      stats.newBest = best != null;
+    if (!this.isSandbox) {
+      const best = this.progress.best[this.levelIndex];
+      if (best == null || cost < best) {
+        this.progress.best[this.levelIndex] = Math.round(cost);
+        stats.newBest = best != null;
+      }
+      this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(this.levelIndex + 1, LEVELS.length - 1));
+      this.saveProgress();
     }
-    this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(this.levelIndex + 1, LEVELS.length - 1));
-    this.saveProgress();
     this.audio.engineStop();
     this.audio.jingle(true);
-    const isLast = this.levelIndex === LEVELS.length - 1;
+    const isLast = this.levelIndex >= LEVELS.length - 1;
     this.ui.showWin(stats, {
       isLast,
+      sandbox: this.isSandbox,
       onNext: () => { this.ui.closeModal(); this.loadLevel(this.levelIndex + 1); },
       onReplay: () => { this.stopTest(); },
       onLevels: () => {
@@ -637,6 +708,7 @@ class Game {
       this.camera.aspect = innerWidth / innerHeight;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(innerWidth, innerHeight);
+      this.composer.setSize(innerWidth, innerHeight);
     });
     addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT') return;
@@ -676,7 +748,9 @@ class Game {
     if (this.mode === 'test' && !this.ui.modalOpen) this.updateTest(dt);
     else if (this.mode === 'test') { this.particles.update(dt); }
     this.controls.update();
-    this.renderer.render(this.scene, this.camera);
+    this.autoQuality(dt);
+    if (this.quality === 'low') this.renderer.render(this.scene, this.camera);
+    else this.composer.render();
   }
 }
 
