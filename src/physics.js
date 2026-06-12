@@ -81,6 +81,7 @@ export class Sim {
       radius,
       targetSpeed: 0,
       driveAccel: opts.driveAccel ?? 12,
+      freeRoll: !!opts.freeRoll,
       brake: false,
       contact: false,
       tx: 1, ty: 0, // contact tangent (points roughly +x)
@@ -307,7 +308,7 @@ export class Sim {
       const vy = (n.y - n.py) / dt;
       const v = vx * w.tx + vy * w.ty;
       w.spin += (v * dt) / w.radius;
-      if (!w.contact) continue;
+      if (!w.contact || w.freeRoll) continue;
       const target = w.brake ? 0 : w.targetSpeed;
       const dv = target - v;
       // velocity controller doubles as traction: saturates at driveAccel

@@ -18,6 +18,8 @@ export class UI {
     $('btn-redo').onclick = () => on.redo();
     $('btn-clear').onclick = () => on.clearDesign();
     $('btn-levels').onclick = () => on.showLevels();
+    $('btn-quality').onclick = () => on.cycleQuality();
+    $('btn-sandbox-setup').onclick = () => on.openSandboxSetup();
     $('btn-help').onclick = () => this.showHelp();
     $('btn-mute').onclick = () => on.toggleMute();
     $('btn-stress').onclick = () => on.toggleStress();
@@ -49,20 +51,35 @@ export class UI {
   }
 
   setLevel(level, idx) {
-    $('level-name').textContent = `${idx + 1}. ${level.name}`;
+    $('level-name').textContent = level.sandbox ? '∞ Sandbox' : `${idx + 1}. ${level.name}`;
     $('level-sub').textContent = level.subtitle;
-    $('budget').textContent = fmt$(level.budget);
+    $('budget').textContent = level.budget === Infinity ? '∞' : fmt$(level.budget);
     $('hint-bar').innerHTML = `💡 ${level.hint}`;
   }
 
   setCost(cost, budget) {
     const el = $('cost');
     el.textContent = fmt$(cost);
-    el.classList.toggle('over', cost > budget);
     const bar = $('budget-bar').firstElementChild;
+    if (budget === Infinity) {
+      el.classList.remove('over');
+      $('budget').textContent = '∞';
+      bar.style.width = '100%';
+      bar.className = '';
+      return;
+    }
+    el.classList.toggle('over', cost > budget);
     const f = Math.min(1, cost / budget);
     bar.style.width = (f * 100).toFixed(1) + '%';
     bar.className = cost > budget ? 'over' : f > 0.85 ? 'warn' : '';
+  }
+
+  setSandbox(on) {
+    $('btn-sandbox-setup').classList.toggle('hidden', !on);
+  }
+
+  setQuality(q) {
+    $('btn-quality').textContent = '✦ ' + q[0].toUpperCase() + q.slice(1);
   }
 
   setMode(mode) {
@@ -123,10 +140,10 @@ export class UI {
   showIntro(level, idx, onStart) {
     const vehs = level.vehicles.map(v => v.type).join(', ');
     this.showModal(`
-      <h1>Level ${idx + 1} — ${level.name}</h1>
+      <h1>${level.sandbox ? 'Sandbox — Free Build' : `Level ${idx + 1} — ${level.name}`}</h1>
       <div class="sub">${level.subtitle}</div>
       <div class="stats">
-        <div class="stat"><div class="v">${fmt$(level.budget)}</div><div class="k">Budget</div></div>
+        <div class="stat"><div class="v">${level.budget === Infinity ? '∞' : fmt$(level.budget)}</div><div class="k">Budget</div></div>
         <div class="stat"><div class="v">${level.gap.x1 - level.gap.x0}m</div><div class="k">Gap</div></div>
         <div class="stat"><div class="v">${level.vehicles.length}</div><div class="k">Vehicles</div></div>
       </div>
@@ -137,7 +154,25 @@ export class UI {
     $('m-start').onclick = () => { this.closeModal(); onStart?.(); };
   }
 
-  showWin(stats, { onNext, onReplay, onLevels, isLast }) {
+  showWin(stats, { onNext, onReplay, onLevels, isLast, sandbox }) {
+    if (sandbox) {
+      this.showModal(`
+        <h1 class="win">✓ Bridge Holds!</h1>
+        <div class="sub">All vehicles made it across your sandbox span.</div>
+        <div class="stats">
+          <div class="stat"><div class="v">${fmt$(stats.cost)}</div><div class="k">Cost</div></div>
+          <div class="stat"><div class="v">${Math.round(stats.maxStress * 100)}%</div><div class="k">Peak Load</div></div>
+          <div class="stat"><div class="v">${stats.time.toFixed(1)}s</div><div class="k">Time</div></div>
+        </div>
+        <div class="btns">
+          <button class="primary" id="m-replay">Keep Building</button>
+          <button id="m-levels">Level Select</button>
+        </div>
+      `, false);
+      $('m-replay').onclick = onReplay;
+      $('m-levels').onclick = onLevels;
+      return;
+    }
     this.showModal(`
       <h1 class="win">✓ Bridge Holds!</h1>
       <div class="sub">All vehicles made it across.</div>
@@ -179,11 +214,60 @@ export class UI {
         <div class="b">${lv.gap.x1 - lv.gap.x0}m gap · ${fmt$(lv.budget)}</div>
         ${best ? `<div class="best">best ${fmt$(best)}</div>` : ''}
       </div>`;
-    }).join('');
+    }).join('') + `
+      <div class="lv-card" data-i="${levels.length}">
+        <div class="n">SANDBOX</div>
+        <div class="t">Free Build</div>
+        <div class="b">configurable terrain & traffic · no budget</div>
+      </div>`;
     this.showModal(`<h1>Levels</h1><div class="lv-grid">${cards}</div>`, true);
     document.querySelectorAll('.lv-card:not(.locked)').forEach(c => {
       c.onclick = () => { this.closeModal(); onPick(+c.dataset.i); };
     });
+  }
+
+  showSandboxSetup(cfg, onApply) {
+    const v = { car: 1, pickup: 1, semi: 0, ...(cfg.vehicles ?? {}) };
+    this.showModal(`
+      <h1>Sandbox — Terrain & Traffic</h1>
+      <div class="sub">Reshaping the site clears the current design.</div>
+      <div class="sb-row"><label>Gap width</label>
+        <input type="range" id="sb-gap" min="8" max="40" step="1" value="${cfg.gap ?? 20}">
+        <span class="sb-val" id="sb-gap-v">${cfg.gap ?? 20} m</span></div>
+      <div class="sb-row"><label>Far-bank elevation</label>
+        <input type="range" id="sb-lift" min="-4" max="8" step="0.5" value="${cfg.lift ?? 0}">
+        <span class="sb-val" id="sb-lift-v">${cfg.lift ?? 0} m</span></div>
+      <div class="sb-row"><label><input type="checkbox" id="sb-spire" ${cfg.spire ? 'checked' : ''}> Central rock spire (extra anchor, needs ≥16 m gap)</label></div>
+      <div class="sb-row"><label><input type="checkbox" id="sb-towers" ${cfg.towers ? 'checked' : ''}> Raised back-cliffs with high anchors (suspension play)</label></div>
+      <div class="sb-row sb-traffic">
+        <label>Traffic</label>
+        ${['car', 'pickup', 'semi'].map(id => `
+          <span class="sb-veh">${{ car: '🚗', pickup: '🛻', semi: '🚛' }[id]}
+            <input type="number" id="sb-n-${id}" min="0" max="4" value="${v[id]}"></span>`).join('')}
+      </div>
+      <div class="btns">
+        <button class="primary" id="sb-apply">Rebuild Site</button>
+        <button id="sb-cancel">Cancel</button>
+      </div>
+    `, true);
+    $('sb-gap').oninput = () => $('sb-gap-v').textContent = $('sb-gap').value + ' m';
+    $('sb-lift').oninput = () => $('sb-lift-v').textContent = $('sb-lift').value + ' m';
+    $('sb-cancel').onclick = () => this.closeModal();
+    $('sb-apply').onclick = () => {
+      const next = {
+        gap: +$('sb-gap').value,
+        lift: +$('sb-lift').value,
+        spire: $('sb-spire').checked,
+        towers: $('sb-towers').checked,
+        vehicles: {
+          car: +$('sb-n-car').value,
+          pickup: +$('sb-n-pickup').value,
+          semi: +$('sb-n-semi').value,
+        },
+      };
+      this.closeModal();
+      onApply(next);
+    };
   }
 
   showHelp() {

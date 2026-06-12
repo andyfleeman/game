@@ -126,3 +126,72 @@ export const LEVELS = [
 export function levelVehicles(def) {
   return def.vehicles.map(v => ({ ...v, type: VEHICLE_TYPES[v.type] }));
 }
+
+// ---------- sandbox ----------
+export const DEFAULT_SANDBOX = {
+  gap: 20,        // m, 8..40
+  lift: 0,        // right-bank elevation, -4..8
+  spire: false,   // central rock spire anchor
+  towers: false,  // raised back terrain with high anchors (suspension play)
+  vehicles: { car: 1, pickup: 1, semi: 0 },
+};
+
+const clampN = (v, a, b) => Math.max(a, Math.min(b, +v || 0));
+
+export function makeSandboxLevel(cfg = {}) {
+  const gap = clampN(cfg.gap ?? DEFAULT_SANDBOX.gap, 8, 40);
+  const lift = clampN(cfg.lift ?? 0, -4, 8);
+  const spire = !!cfg.spire && gap >= 16;
+  const towers = !!cfg.towers;
+  const depth = Math.max(8, gap * 0.52);
+  const spireY = Math.min(0, lift) - 4;
+
+  const profile = [];
+  if (towers) profile.push([-60, 5], [-12, 5], [-4, 0.4]);
+  else profile.push([-60, 0]);
+  profile.push([0, 0]);
+  const d1 = -depth * 0.82, d2 = -depth;
+  if (spire) {
+    profile.push([gap * 0.14, d1], [gap * 0.32, d2],
+      [gap / 2 - 0.8, d2 * 0.93], [gap / 2 - 0.6, spireY], [gap / 2 + 0.6, spireY], [gap / 2 + 0.8, d2 * 0.93],
+      [gap * 0.68, d2], [gap * 0.86, d1 + lift * 0.4]);
+  } else {
+    profile.push([gap * 0.16, d1], [gap * 0.35, d2], [gap * 0.65, d2], [gap * 0.84, d1 + lift * 0.4]);
+  }
+  profile.push([gap, lift]);
+  if (towers) profile.push([gap + 5, lift + 0.4], [gap + 13, lift + 5], [110, lift + 5]);
+  else profile.push([95, lift]);
+
+  const anchors = [{ x: 0, y: 0 }, { x: gap, y: lift }];
+  if (spire) anchors.push({ x: gap / 2, y: spireY });
+  if (towers) anchors.push({ x: -4.5, y: 4.5 }, { x: gap + 4.5, y: lift + 4.5 });
+
+  const counts = { ...DEFAULT_SANDBOX.vehicles, ...(cfg.vehicles ?? {}) };
+  const vehicles = [];
+  let delay = 0;
+  for (const id of ['car', 'pickup', 'semi']) {
+    for (let i = 0; i < clampN(counts[id], 0, 4); i++) {
+      vehicles.push({ type: id, delay });
+      delay += id === 'semi' ? 7 : 4;
+    }
+  }
+  if (!vehicles.length) vehicles.push({ type: 'pickup', delay: 0 });
+
+  return level({
+    name: 'Sandbox',
+    subtitle: `${gap} m gap · free build`,
+    hint: 'No budget, your rules. Open “Terrain & Traffic” in the tools panel to reshape the site.',
+    sandbox: true,
+    budget: Infinity,
+    gap: { x0: 0, x1: gap },
+    profile,
+    waterY: -depth + 2.6,
+    anchors,
+    buildArea: {
+      x0: towers ? -9 : -6, x1: gap + (towers ? 9 : 6),
+      y0: -depth + 1, y1: Math.max(13, gap * 0.45) + Math.max(0, lift),
+    },
+    vehicles,
+    timeLimit: 70 + gap * 2.5 + vehicles.length * 12,
+  });
+}
